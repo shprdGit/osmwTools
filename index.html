@@ -231,9 +231,12 @@ function update() {
 
   const fixed = inputs.map(inp => inp.value.toLowerCase());
   filledEl.textContent = `${fixed.filter(Boolean).length} of ${MAX} positions set`;
+  
+  const incText = incEl.value.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const incCounts = new Map();
+  for (const c of incText) incCounts.set(c, (incCounts.get(c) || 0) + 1);
 
-  const inc = [...new Set(incEl.value.toLowerCase().replace(/[^a-z0-9]/g, '').split(''))];
-  const exc = [...new Set(excEl.value.toLowerCase().replace(/[^a-z0-9]/g, '').split(''))];
+  const exc = new Set(excEl.value.toLowerCase().replace(/[^a-z0-9]/g, ''));
 
   const matches = [];
 
@@ -248,8 +251,14 @@ function update() {
     }
     if (!ok) continue;
 
-    if (inc.length && !inc.every(c => q.includes(c))) continue;
-    if (exc.length &&  exc.some(c => q.includes(c))) continue;
+    if (incCounts.size) {
+      let okInc = true;
+      for (const [c, n] of incCounts) {
+        if (q.split(c).length - 1 < n) { okInc = false; break; }
+      }
+      if (!okInc) continue;
+    }
+    if (exc.size && [...exc].some(c => q.includes(c))) continue;
 
     matches.push(phrase);
   }
