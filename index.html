@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>osMW XMas Card Matcher</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto;
+         padding: 0 1rem; line-height: 1.4; }
+  h1 { font-size: 1.25rem; margin: 0 0 .25rem; }
+  .hint { font-size: .85rem; opacity: .7; margin: 0 0 1rem; max-width: 62ch; }
+
+  /* ---- letter boxes ---- */
+  .boxes { display: flex; flex-wrap: wrap; gap: .35rem .3rem; margin: .5rem 0 .75rem; }
+  .cell { display: flex; flex-direction: column; align-items: center; gap: .15rem; }
+  .cell:not(:first-child):nth-child(5n+1) { margin-left: .7rem; }  /* group of 5 */
+  .slot { position: relative; }
+  .slot input {
+    width: 2.1rem; height: 2.5rem; box-sizing: border-box; padding: 0;
+    text-align: center;
+    font: 700 1.1rem/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+    text-transform: uppercase; color: inherit; background: transparent;
+    border: 1px solid rgba(128,128,128,.45); border-radius: 7px;
+  }
+  .slot input:focus { outline: 2px solid #4a90d9; outline-offset: 0; border-color: transparent; }
+  .cell.has-space .slot input { border-style: dashed; }
+  .glyph { position: absolute; inset: 0; display: flex; align-items: center;
+           justify-content: center; pointer-events: none; opacity: 0; font-size: 1rem; }
+  .cell.has-space .glyph { opacity: .55; }
+  .idx { font-size: .6rem; opacity: .4; }
+
+  /* ---- chrome ---- */
+  .toolbar { display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem; }
+  button { font: inherit; padding: .35rem .8rem; border-radius: 6px;
+           border: 1px solid rgba(128,128,128,.5); background: transparent;
+           color: inherit; cursor: pointer; }
+  button:hover { background: rgba(128,128,128,.15); }
+  .muted { font-size: .8rem; opacity: .6; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+  @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; font-size: .7rem; text-transform: uppercase;
+          letter-spacing: .06em; opacity: .7; margin-bottom: .3rem; }
+  input.wide { width: 100%; box-sizing: border-box; padding: .4rem .5rem; font: inherit;
+               color: inherit; background: transparent;
+               border: 1px solid rgba(128,128,128,.45); border-radius: 6px; }
+
+  #count { font-weight: 600; margin: 1rem 0 .5rem; }
+  #results { list-style: none; padding: 0; margin: 0; }
+  #results li { padding: .35rem .1rem; border-bottom: 1px solid rgba(128,128,128,.25);
+                white-space: pre-wrap;
+                font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  #results b { background: rgba(74,144,217,.28); border-radius: 3px; font-weight: 700; }
+  .empty { opacity: .6; font-style: italic; }
+</style>
+</head>
+<body>
+
+<h1>osMW Christmas Card</h1>
+<p class="hint">
+  Type a letter in a box to lock it to that position, type a <strong>space</strong>
+  to require a space, or leave the box blank to allow anything.
+  Positions count every character, spaces included.
+</p>
+
+<div class="boxes" id="boxes"></div>
+
+<div class="toolbar">
+  <button id="clear">Clear positions</button>
+  <span class="muted" id="filled"></span>
+</div>
+
+<div class="grid">
+  <div>
+    <label for="include">Must contain these letters</label>
+    <input id="include" class="wide" type="text" spellcheck="false" placeholder="e.g. rst">
+  </div>
+  <div style="display:none">
+    <label for="exclude">Must NOT contain these letters</label>
+    <input id="exclude" class="wide" type="text" spellcheck="false" placeholder="e.g. qz">
+  </div>
+</div>
+
+<div id="count"></div>
+<ul id="results"></ul>
+
+<script>
+/* =========================================================================
+   need to find a better way to store these
+   ========================================================================= */
+const PHRASES = [
+	"A STAR ON THE TREE",
+	"A WHITE CHRISTMAS",
+	"BELLS OVER THE HARBOUR",
+	"CANDY CANES",
+	"CAROLS AT THE CHAPEL",
+	"CHRISTMAS EVE",
+	"CHRISTMAS PRESENTS",
+	"CHRISTMAS TREE",
+	"DECK THE HALLS",
+	"FIRESIDE STORIES",
+	"FROST ON THE WINDOW",
+	"FROSTY THE SNOWMAN",
+	"GINGERBREAD FOR ALL",
+	"GINGERBREAD HOUSE",
+	"HAPPY HOLIDAYS",
+	"HOLLY JOLLY",
+	"HOT COCOA",
+	"JINGLE BELLS",
+	"JOY TO THE WORLD",
+	"KRAMPUS STOLE THE SLED",
+	"MERRY CHRISTMAS",
+	"MISTLETOE KISS",
+	"NORTH POLE",
+	"PEACE ON EARTH",
+	"REINDEER FLYING",
+	"SANTA IS COMING",
+	"SILENT NIGHT",
+	"SKATING ON THE LAKE",
+	"SLEIGH BELLS RING",
+	"SNOW OVER WOODLINGOR",
+	"SNOWBALL FIGHT",
+	"SNOWFLAKES FALLING",
+	"STOCKINGS BY THE FIRE",
+	"TOYS FOR GOOD CHILDREN",
+	"WARM MITTENS",
+	"WINTER WONDERLAND",
+	"WRAPPED WITH A BOW ",
+	"YULETIDE CHEER"
+  
+];
+
+const MAX = 22;                 // number of letter boxes
+const KEY = 'phrase-matcher-v3';
+const ALL = [...new Set(PHRASES)];
+
+/* ---------------------------------- DOM ---------------------------------- */
+const boxesEl   = document.getElementById('boxes');
+const filledEl  = document.getElementById('filled');
+const countEl   = document.getElementById('count');
+const resultsEl = document.getElementById('results');
+const incEl     = document.getElementById('include');
+const excEl     = document.getElementById('exclude');
+const clearBtn  = document.getElementById('clear');
+
+/* ------------------------------ build boxes ------------------------------ */
+const inputs = [];
+
+for (let i = 0; i < MAX; i++) {
+  const cell = document.createElement('div');
+  cell.className = 'cell';
+
+  const slot = document.createElement('div');
+  slot.className = 'slot';
+
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.autocomplete = 'off';
+  inp.spellcheck = false;
+  inp.setAttribute('aria-label', `position ${i + 1}`);
+
+  const glyph = document.createElement('span');
+  glyph.className = 'glyph';
+  glyph.textContent = '␣';
+  glyph.setAttribute('aria-hidden', 'true');
+
+  slot.append(inp, glyph);
+
+  const idx = document.createElement('span');
+  idx.className = 'idx';
+  idx.textContent = i + 1;
+
+  cell.append(slot, idx);
+  boxesEl.append(cell);
+  inputs.push(inp);
+
+  inp.addEventListener('focus', () => inp.select());
+
+  inp.addEventListener('input', () => {
+    const raw = inp.value;
+    if (raw === '') { setBox(i, ''); update(); return; }
+    const ch = raw.slice(-1);          // the character just typed / replaced
+    setBox(i, ch);
+    if (ch) focusBox(i + 1);
+    update();
+  });
+
+  inp.addEventListener('keydown', (e) => {
+    switch (e.key) {
+      case 'Backspace':
+        if (inp.value === '') { e.preventDefault(); focusBox(i - 1); }
+        break;
+      case 'ArrowLeft':  e.preventDefault(); focusBox(i - 1); break;
+      case 'ArrowRight': e.preventDefault(); focusBox(i + 1); break;
+      case 'Home':       e.preventDefault(); focusBox(0); break;
+      case 'End':        e.preventDefault(); focusBox(MAX - 1); break;
+      case 'Delete':     e.preventDefault(); setBox(i, ''); update(); break;
+    }
+  });
+
+  inp.addEventListener('paste', (e) => {
+    e.preventDefault();
+    const text = (e.clipboardData || window.clipboardData).getData('text') || '';
+    const chars = Array.from(text.replace(/[\r\n\t]/g, ' '));
+    let j = i;
+    for (const ch of chars) {
+      if (j >= MAX) break;
+      setBox(j, ch);
+      j++;
+    }
+    focusBox(Math.min(j, MAX - 1));
+    update();
+  });
+}
+
+/* -------------------------------- helpers -------------------------------- */
+function setBox(i, ch) {
+  const c = String(ch ?? '').toLowerCase().slice(0, 1);
+  inputs[i].value = c;
+  inputs[i].closest('.cell').classList.toggle('has-space', c === ' ');
+}
+
+function focusBox(i) {
+  if (i < 0 || i >= MAX) return;
+  inputs[i].focus();
+}
+
+/* -------------------------------- matching ------------------------------- */
+function update() {
+  save();
+
+  const fixed = inputs.map(inp => inp.value.toLowerCase());
+  filledEl.textContent = `${fixed.filter(Boolean).length} of ${MAX} positions set`;
+
+  const inc = [...new Set(incEl.value.toLowerCase().replace(/[^a-z0-9]/g, '').split(''))];
+  const exc = [...new Set(excEl.value.toLowerCase().replace(/[^a-z0-9]/g, '').split(''))];
+
+  const matches = [];
+
+  for (const phrase of ALL) {
+    const q = phrase.toLowerCase();
+    let ok = true;
+
+    for (let i = 0; i < MAX; i++) {
+      const c = fixed[i];
+      if (!c) continue;                              // blank box = wildcard
+      if (i >= q.length || q[i] !== c) { ok = false; break; }
+    }
+    if (!ok) continue;
+
+    if (inc.length && !inc.every(c => q.includes(c))) continue;
+    if (exc.length &&  exc.some(c => q.includes(c))) continue;
+
+    matches.push(phrase);
+  }
+
+  countEl.textContent =
+    `${matches.length} of ${ALL.length} phrase${ALL.length === 1 ? '' : 's'} match`;
+
+  resultsEl.replaceChildren();
+
+  if (matches.length === 0) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'No phrases match these positions.';
+    resultsEl.append(li);
+    return;
+  }
+
+  for (const phrase of matches) resultsEl.append(renderPhrase(phrase, fixed));
+}
+
+function renderPhrase(phrase, fixed) {
+  const li = document.createElement('li');
+  const lower = phrase.toLowerCase();
+
+  for (let i = 0; i < phrase.length; i++) {
+    const ch = phrase[i];
+    if (i < fixed.length && fixed[i] && fixed[i] === lower[i]) {
+      const b = document.createElement('b');
+      b.textContent = ch === ' ' ? '\u00a0' : ch;   // highlight pinned space too
+      li.append(b);
+    } else {
+      li.append(document.createTextNode(ch));
+    }
+  }
+  return li;
+}
+
+/* ------------------------------ persistence ------------------------------ */
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({
+      boxes: inputs.map(i => i.value),
+      include: incEl.value,
+      exclude: excEl.value,
+    }));
+  } catch (_) { /* private mode etc. */ }
+}
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) || '{}');
+    if (Array.isArray(s.boxes)) {
+      s.boxes.forEach((c, i) => { if (i < MAX) setBox(i, c); });
+    }
+    if (typeof s.include === 'string') incEl.value = s.include;
+    if (typeof s.exclude === 'string') excEl.value = s.exclude;
+  } catch (_) { /* corrupt storage: ignore */ }
+}
+
+/* --------------------------------- wiring -------------------------------- */
+clearBtn.addEventListener('click', () => {
+  inputs.forEach((_, i) => setBox(i, ''));
+  focusBox(0);
+  update();
+});
+
+incEl.addEventListener('input', update);
+excEl.addEventListener('input', update);
+
+load();
+update();
+</script>
+</body>
+</html>
