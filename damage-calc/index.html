@@ -25,6 +25,16 @@
   label { font-size: .75rem; text-transform: uppercase;
           letter-spacing: .06em; opacity: .7; margin-bottom: .3rem; font-weight: 600; }
   
+  /* Checkbox styling */
+  .checkbox-label {
+    display: flex; align-items: center; gap: 0.5rem;
+    font-size: 0.85rem; font-weight: 600; text-transform: none;
+    letter-spacing: normal; opacity: 0.9; cursor: pointer; margin-bottom: 0.5rem;
+  }
+  .checkbox-label input[type="checkbox"] {
+    width: auto; margin: 0; cursor: pointer; accent-color: #4a90d9;
+  }
+  
   input[type="number"], input[type="text"], select {
     width: 100%; box-sizing: border-box; padding: .5rem;
     font: 500 1rem/1 ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -118,35 +128,46 @@
 
 <div class="app-layout">
   <div id="calculator-panel">
-    <h1>Damage Calculator</h1>
+    <h1>Melee Damage Calculator</h1>
     <p class="hint">
       Input your stats and the enemy's resistance. The Enhance Value will automatically 
-      calculate based on the Type and Level. Note that Pets have Level 5 Enhance. Press Calculate to see the final damage.
-    </p>
-    <p>
-      This calculator assumes that both Pierce and Berserk are activating on the hit.
+      calculate based on the Type and Level. Press Calculate to see the final damage.
     </p>
 
     <div class="grid">
       <div>
         <div class="field">
-          <label for="res">Enemy Melee Resistance</label>
-          <input id="res" type="number" value="0" step="1">
-        </div>
-        <div class="field">
           <label for="atk">Attack</label>
           <input id="atk" type="number" value="0" step="1">
         </div>
       </div>
-      
       <div>
         <div class="field">
-          <label for="berserk">Berserk Damage</label>
-          <input id="berserk" type="number" value="0" step="1">
+          <label for="res">Enemy Melee Resistance</label>
+          <input id="res" type="number" value="0" step="1">
         </div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div>
         <div class="field">
+          <label class="checkbox-label">
+            <input id="deactivate_berserk" type="checkbox">
+            Disable Berserk
+          </label>
+          <label for="berserk">Berserk Damage</label>
+          <input id="berserk" type="number" value="0" step="1" min="0">
+        </div>
+      </div>
+      <div>
+        <div class="field">
+          <label class="checkbox-label">
+            <input id="deactivate_pierce" type="checkbox">
+            Disable Pierce
+          </label>
           <label for="pierce">Pierce Damage</label>
-          <input id="pierce" type="number" value="0" step="1">
+          <input id="pierce" type="number" value="0" step="1" min="0">
         </div>
       </div>
     </div>
@@ -202,7 +223,7 @@
 </div>
 
 <script>
-// Think of a way to import faster than manual update
+// The enhancement values from the provided table
 const ENHANCE_TABLE = {
   'I':   [10, 13, 16, 19, 22, 25, 28, 31, 34, 37, 40, 43],
   'II':  [ 7, 10, 13, 16, 19, 22, 25, 28, 31, 34, 37, 40],
@@ -217,6 +238,8 @@ const els = {
   atk: $('atk'),
   berserk: $('berserk'),
   pierce: $('pierce'),
+  deactivateBerserk: $('deactivate_berserk'),
+  deactivatePierce: $('deactivate_pierce'),
   enhType: $('enh_type'),
   enhLevel: $('enh_level'),
   enhVal: $('enh_val'),
@@ -224,6 +247,7 @@ const els = {
   finalDmg: $('final_dmg')
 };
 
+// Populate the Enhance Level dropdown (1 to 12)
 for (let i = 1; i <= 12; i++) {
   const opt = document.createElement('option');
   opt.value = i;
@@ -231,6 +255,7 @@ for (let i = 1; i <= 12; i++) {
   els.enhLevel.append(opt);
 }
 
+// Update the Enhance Value field when Type or Level changes
 function updateEnhanceValue() {
   const type = els.enhType.value;
   
@@ -249,6 +274,35 @@ function updateEnhanceValue() {
 
 els.enhType.addEventListener('change', updateEnhanceValue);
 els.enhLevel.addEventListener('change', updateEnhanceValue);
+
+// Prevent manually typed negative numbers in Berserk and Pierce
+[els.berserk, els.pierce].forEach(input => {
+  input.addEventListener('input', () => {
+    if (parseFloat(input.value) < 0) {
+      input.value = 0;
+    }
+  });
+});
+
+// Handle the Berserk checkbox
+els.deactivateBerserk.addEventListener('change', (e) => {
+  if (e.target.checked) {
+    els.berserk.value = 0;
+    els.berserk.disabled = true;
+  } else {
+    els.berserk.disabled = false;
+  }
+});
+
+// Handle the Pierce checkbox
+els.deactivatePierce.addEventListener('change', (e) => {
+  if (e.target.checked) {
+    els.pierce.value = 0;
+    els.pierce.disabled = true;
+  } else {
+    els.pierce.disabled = false;
+  }
+});
 
 
 /* =========================================
@@ -288,12 +342,14 @@ function refreshHistoryUI() {
     li.className = 'history-item';
     
     const enhStr = record.enhType === 'None' ? 'None' : `${record.enhType} (Lv${record.enhLevel})`;
+    const berserkStr = record.berserkDeactivated ? 'OFF' : record.berserk;
+    const pierceStr = record.pierceDeactivated ? 'OFF' : record.pierce;
     
     li.innerHTML = `
       <div class="dmg">${record.finalDamage.toLocaleString()}</div>
       <div class="stats">
         <div>Res: <strong>${record.res}</strong> | Atk: <strong>${record.atk}</strong></div>
-        <div>Berserk: <strong>${record.berserk}</strong> | Pierce: <strong>${record.pierce}</strong></div>
+        <div>Berserk: <strong>${berserkStr}</strong> | Pierce: <strong>${pierceStr}</strong></div>
         <div>Enhance: <strong>${enhStr}</strong></div>
       </div>
     `;
@@ -313,24 +369,32 @@ $('clear-history').addEventListener('click', () => {
 function calculateDamage() {
   const res = parseFloat(els.res.value) || 0;
   const atk = parseFloat(els.atk.value) || 0;
-  const berserk = parseFloat(els.berserk.value) || 0;
-  const pierce = parseFloat(els.pierce.value) || 0;
   const enhVal = parseFloat(els.enhVal.value) || 0;
+  
+  // Handle toggles
+  const isBerserkDeactivated = els.deactivateBerserk.checked;
+  const isPierceDeactivated = els.deactivatePierce.checked;
+  
+  const berserk = isBerserkDeactivated ? 0 : (parseFloat(els.berserk.value) || 0);
+  const pierce = isPierceDeactivated ? 0 : (parseFloat(els.pierce.value) || 0);
 
   // Step 1: Add up Berserk Damage + Enhance Value
   const tBerserk = berserk + enhVal;
   
-  // Step 2: Add up Pierce Damage + Enhance Value
-  const tPierce = pierce + enhVal;
+  // Step 2: Add up Pierce Damage + Enhance Value, nullify Enhance values if Pierce is Deactivated
+  let tPierce = pierce + enhVal;
+  if (isPierceDeactivated) {
+    tPierce = 0;
+  }
   
-  // Step 3: Calculate Attack*2
+  // Step 3: Calculate double attack from Berserk
   const berserk1 = atk * 2;
   
-  // Step 4: Calculate Attack/100*TBerserk (rounding down)
+  // Step 4: Calculate Attack/100*TBerserk (rounding down).
   const berserk2 = Math.floor((atk / 100) * tBerserk);
   
-  // Step 5: Add up Berserk1 + Berserk2
-  const berserkDamage = berserk1 + berserk2;
+  // Step 5: Add up Berserk1 + Berserk2. If Berserk is deactivated, ignore Berserk bonuses and leave only Attack value
+  const berserkDamage = isBerserkDeactivated ? atk : berserk1 + berserk2;
   
   // Step 6: Calculate Final Damage (rounding up)
   const finalDamage = Math.ceil(berserkDamage * (1 - ((res - tPierce) / 100)));
@@ -341,6 +405,8 @@ function calculateDamage() {
   // Save to history
   const record = {
     res, atk, berserk, pierce,
+    berserkDeactivated: isBerserkDeactivated,
+    pierceDeactivated: isPierceDeactivated,
     enhType: els.enhType.value,
     enhLevel: parseInt(els.enhLevel.value, 10),
     finalDamage
