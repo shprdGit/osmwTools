@@ -392,14 +392,14 @@ function calculateDamage() {
   // Step 3: Calculate double attack from Berserk
   const berserk1 = atk * 2;
   
-  // Step 4: Calculate Attack/100*TBerserk (rounding down).
-  const berserk2 = Math.floor((atk / 100) * tBerserk);
+  // Step 4: Calculate Attack/100*TBerserk.
+  const berserk2 = Math.round((atk / 100) * tBerserk);
   
   // Step 5: Add up Berserk1 + Berserk2. If Berserk is deactivated, ignore Berserk bonuses and leave only Attack value
   const berserkDamage = isBerserkDeactivated ? atk : berserk1 + berserk2;
   
-  // Step 6: Calculate Final Damage (rounding up)
-  const finalDamage = Math.ceil(berserkDamage * (1 - ((res - tPierce) / 100)));
+  // Step 6: Calculate Final Damage
+  const finalDamage = Math.round(berserkDamage * (1 - ((res - tPierce) / 100)));
 
   // Display final value
   els.finalDmg.textContent = finalDamage.toLocaleString();
